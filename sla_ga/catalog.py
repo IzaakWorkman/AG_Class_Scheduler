@@ -198,4 +198,14 @@ class Catalog:
         Raises:
             IndexError: activity or facilitator is out of range.
         """
-        raise NotImplementedError
+        if not 0 <= activity < len(self.activity_names):
+            raise IndexError(f"activity index must be 0-{len(self.activity_names) - 1}, got {activity}")
+        if not 0 <= facilitator < len(self.facilitator_names):
+            raise IndexError(f"facilitator index must be 0-{len(self.facilitator_names) - 1}, got {facilitator}")
+
+        # preferred is checked first, so a facilitator in both lists (Zeldin on SLA449) counts as preferred
+        if facilitator in self._preferred[activity]:
+            return "preferred"
+        if facilitator in self._other[activity]:
+            return "other"
+        return "unlisted"
