@@ -4,9 +4,21 @@ A schedule is an (11, 3) int8 array: one row per activity, columns [room, time, 
 """
 
 from dataclasses import dataclass
+from typing import Final
+
+import numpy as np
 
 from sla_ga.catalog import Catalog
-from sla_ga.types import Generator, Population, Schedule
+from sla_ga.types import DOMAIN_SIZES, N_ACTIVITIES, Generator, Population, Schedule
+
+COLUMN_NAMES: Final = ("room", "time", "facilitator")  # one per DOMAIN_SIZES entry
+N_COLUMNS: Final = len(DOMAIN_SIZES)
+
+
+def _require(ok: bool, message: str) -> None:
+    """Raise ValueError(message) unless ok."""
+    if not ok:
+        raise ValueError(message)
 
 
 def random_population(rng: Generator, size: int) -> Population:
@@ -14,15 +26,39 @@ def random_population(rng: Generator, size: int) -> Population:
     picked at random within DOMAIN_SIZES.
 
     Raises:
-        ValueError: size < 1.
+        ValueError: size is not an int, or size < 1.
     """
-    raise NotImplementedError
+    _require(isinstance(size, (int, np.integer)) and not isinstance(size, bool) and size >= 1,
+             f"size must be an int >= 1, got {size!r}")
+    # high is exclusive and broadcasts over the last axis: rooms < 9, times < 6, facilitators < 10.
+    return rng.integers(0, DOMAIN_SIZES, size=(int(size), N_ACTIVITIES, N_COLUMNS), dtype=np.int8)
 
 
 def check_population(pop: Population) -> None:
     """Raise ValueError if pop is not (N, 11, 3) or any value is outside its range
-    in DOMAIN_SIZES (rooms 0-8, times 0-5, facilitators 0-9)."""
-    raise NotImplementedError
+    in DOMAIN_SIZES (rooms 0-8, times 0-5, facilitators 0-9).
+
+    Checks run in order, so each one can rely on the ones before it:
+    array -> integer dtype -> shape -> value ranges.
+    """
+    _require(isinstance(pop, np.ndarray),
+             f"population must be a NumPy array, got {type(pop).__name__}")
+    _require(np.issubdtype(pop.dtype, np.integer),
+             f"population must hold integers, got dtype {pop.dtype}")
+    expected = (N_ACTIVITIES, N_COLUMNS)
+    _require(pop.ndim == 3 and pop.shape[1:] == expected,
+             f"population must have shape (N, {N_ACTIVITIES}, {N_COLUMNS}), got {pop.shape}")
+    _require(pop.shape[0] >= 1, "population is empty (N = 0)")
+
+    for column, (name, limit) in enumerate(zip(COLUMN_NAMES, DOMAIN_SIZES)):
+        values = pop[..., column]  # every schedule, every activity, this column
+        bad = (values < 0) | (values >= limit)
+        if bad.any():
+            schedule, activity = np.argwhere(bad)[0]
+            raise ValueError(
+                f"{name} values must be 0-{limit - 1}; schedule {schedule}, activity {activity} "
+                f"has {values[schedule, activity]}"
+            )
 
 
 @dataclass(frozen=True)
