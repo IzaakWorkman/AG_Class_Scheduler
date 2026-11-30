@@ -5,16 +5,25 @@
 """
 
 import argparse
+import dataclasses
 import sys
 from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
 
-from sla_ga.config import GAConfig
-from sla_ga.engine import GenerationStats
-from sla_ga.report import GROUP_OPTIONS, SHOW_OPTIONS, SORT_OPTIONS
+import plotext as plt
+
+from sla_ga.catalog import Catalog
+from sla_ga.config import CROSSOVERS, PAIRINGS, GAConfig
+from sla_ga.engine import GAEngine, GenerationStats
+from sla_ga.report import GROUP_OPTIONS, SHOW_OPTIONS, SORT_OPTIONS, Reporter
+from sla_ga.scoring import Scoring
 
 COMMANDS = ("run", "sweep")
-PAIRINGS = ("softmax", "tournament", "random")
-CROSSOVERS = ("single_point", "uniform")
+OUTPUT_DIR = Path("output")  # relative to the repo root, where the README says to run from
+
+# Same colors as the GUI's fitness chart (plotext takes RGB tuples).
+LINE_COLORS = {"Best": (37, 125, 224), "Average": (244, 114, 48), "Worst": (0, 184, 148)}
 
 # --rules name -> GAConfig switch it turns on
 RULE_FLAGS = {
@@ -117,25 +126,117 @@ def make_config(args: argparse.Namespace) -> GAConfig:
     Turn on the GAConfig switch named in RULE_FLAGS for each entry in args.rules.
 
     Raises:
+        TypeError: args is not an argparse.Namespace.
         ValueError: a setting is outside its allowed range (from GAConfig.validate).
     """
-    raise NotImplementedError
+    if not isinstance(args, argparse.Namespace):
+        raise TypeError(f"args must be an argparse.Namespace, got {type(args).__name__}")
+
+    # parse_args names its flags after GAConfig fields, so matching names copy straight across.
+    settings = {field.name: getattr(args, field.name)
+                for field in dataclasses.fields(GAConfig) if hasattr(args, field.name)}
+    for rule in getattr(args, "rules", []):
+        settings[RULE_FLAGS[rule]] = True
+
+    config = GAConfig(**settings)
+    config.validate()
+    return config
 
 
 def print_generation(stats: GenerationStats) -> None:
-    """Listener: print one line - generation, best, average, worst, improvement %, mutation rate."""
-    raise NotImplementedError
+    """Listener: print one line - generation, best, average, worst, improvement %, mutation rate.
+
+    Raises:
+        TypeError: stats is not a GenerationStats.
+    """
+    if not isinstance(stats, GenerationStats):
+        raise TypeError(f"stats must be a GenerationStats, got {type(stats).__name__}")
+    improvement = "-" if stats.improvement_pct is None else f"{stats.improvement_pct:.3f}%"  # none at generation 0
+    print(f"Gen {stats.generation:>4}  Best {stats.best:7.2f}  Avg {stats.average:7.2f}  "
+          f"Worst {stats.worst:7.2f}  Improve {improvement:>9}  Rate {stats.mutation_rate:g}")
 
 
 def plot_history(history: list[GenerationStats]) -> None:
-    """plotext line chart of best, average and worst fitness over generations (required chart)."""
-    raise NotImplementedError
+    """plotext line chart of best, average and worst fitness over generations (required chart).
+
+    Uses the plotext 5.x module-level API; plotext 6 removed it (requirements.txt keeps < 6).
+
+    Raises:
+        TypeError: history is not a list of GenerationStats.
+        ValueError: history is empty.
+    """
+    if not isinstance(history, list) or not all(isinstance(s, GenerationStats) for s in history):
+        raise TypeError("history must be a list of GenerationStats")
+    if not history:
+        raise ValueError("history is empty; there is nothing to plot")
+
+    generations = [stats.generation for stats in history]
+    lines = {
+        "Best": [stats.best for stats in history],
+        "Average": [stats.average for stats in history],
+        "Worst": [stats.worst for stats in history],
+    }
+    plt.clear_figure()  # plotext keeps one global figure; start clean every time
+    plt.theme("clear")  # the terminal's own background, so it reads in light and dark terminals
+    for label, values in lines.items():
+        plt.plot(generations, values, label=label, color=LINE_COLORS[label])
+    plt.title("Fitness Over Generations")
+    plt.xlabel("Generation")
+    plt.ylabel("Fitness")
+    plt.plotsize(min(plt.terminal_width() or 100, 100), 25)  # readable in a wide or a narrow terminal
+    plt.show()
 
 
 def main() -> None:
     """Parse args; run the sweep, or load the catalog and scoring, build the engine and
-    Reporter (Shared Definitions 6), add listeners, run, print the schedule and the chart."""
-    raise NotImplementedError
+    Reporter (Shared Definitions 6), add listeners, run, print the schedule and the chart.
+
+    Problems the user can fix (a bad setting, a missing data file, Ctrl+C) end with a
+    one-line message instead of a traceback.
+    """
+    args = parse_args()
+    if args.command == "sweep":
+        sys.exit("The sweep command isn't available yet (task 4.6).")
+
+    try:
+        config = make_config(args)
+        catalog = Catalog.load(Path(config.catalog_path))
+        scoring = Scoring.load(Path(config.scoring_path), catalog)
+    except (ValueError, OSError) as error:  # bad setting, or a data file missing or malformed
+        sys.exit(f"Cannot start the run: {error}")
+
+    engine = GAEngine(config, catalog, scoring)
+    run_dir = _new_run_dir(engine.seed)
+    reporter = Reporter(run_dir, catalog, config)
+    engine.add_listener(reporter.on_generation)
+    engine.add_listener(print_generation)
+    print(f"Seed {engine.seed}; writing output to {run_dir}")
+
+    try:
+        result = engine.run()
+        best_path = reporter.write_best(result)
+    except KeyboardInterrupt:  # Ctrl+C: the CSV and log were flushed every generation
+        sys.exit(f"\nRun interrupted. The history so far is in {run_dir}")
+    finally:
+        reporter.close()
+
+    print(f"\nStopped: {result.stop_reason}")
+    print(f"Best fitness {result.best_fitness:.4f} after {result.generations} generations (seed {result.seed})\n")
+    plot_history(result.history)
+    print(f"\nBest Schedule (--show {args.show} --sort {args.sort_by} --group {args.group_by})")
+    print(reporter.format_schedule(result.best_schedule, args.show, args.sort_by, args.group_by))
+    print(f"\nBest schedule, settings and violation counts: {best_path}")
+    print(f"Fitness history and log: {run_dir}")
+
+
+def _new_run_dir(seed: int) -> Path:
+    """output/run_<YYYYMMDD-HHMMSS>_seed<seed>, with _2, _3, ... added if that folder exists
+    (two runs with the same seed in the same second). Same naming as the GUI."""
+    name = f"run_{datetime.now():%Y%m%d-%H%M%S}_seed{seed}"
+    run_dir, n = OUTPUT_DIR / name, 2
+    while run_dir.exists():
+        run_dir, n = OUTPUT_DIR / f"{name}_{n}", n + 1
+    return run_dir
 
 
 if __name__ == "__main__":
