@@ -91,8 +91,8 @@ Every run writes to its own folder, `output/run_<YYYYMMDD-HHMMSS>_seed<seed>/`:
 | File | Contents |
 | --- | --- |
 | `best_schedule.txt` | Best fitness, seed, settings, stop reason, the best schedule and its violation counts |
-| `fitness_history.csv` | One row per generation: best, average, worst, improvement %, mutation rate and violation counts |
-| `run.log` | A timestamped line per generation with the best fitness and schedule |
+| `fitness_history.csv` | One row per generation: timestamp, best, average, worst, improvement %, mutation rate and violation counts |
+| `run.log` | A timestamped line per generation with the best fitness and schedule, plus a line for each mutation rate change |
 
 To repeat a run exactly, use the seed from its folder name.
 
