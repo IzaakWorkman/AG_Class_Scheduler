@@ -252,3 +252,4 @@ def _check_schedule_and_catalog(schedule: Schedule, catalog: Catalog) -> None:
     if not isinstance(catalog, Catalog):
         raise TypeError(f"catalog must be a Catalog, got {type(catalog).__name__}")
     check_schedule(schedule)
+    
