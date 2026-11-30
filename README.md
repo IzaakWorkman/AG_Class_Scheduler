@@ -68,11 +68,16 @@ the other flags also work with `sweep`. `python cli.py --help` lists them all.
 
 ### Mutation Rate Sweep
 
-Runs the GA for every rate and seed, then writes `mutation_sweep.csv` and a chart:
+Runs the GA for every rate on the same seeds, prints each run and the mean final best
+fitness per rate, then writes `output/mutation_sweep.csv` (one row per run) and
+`output/mutation_sweep.png` (mean final best per rate, with the worst-to-best seed range):
 
 ```bash
-python cli.py sweep --rates 0.01,0.005,0.0025 --seeds 1,2,3,4,5
+python cli.py sweep --rates 0.01,0.005,0.0025,0.00125,0.000625 --seeds 1,2,3,4,5
 ```
+
+`--auto-halve` isn't allowed here: it changes the rate mid-run. Each sweep replaces the
+previous sweep's files.
 
 ### GUI
 
