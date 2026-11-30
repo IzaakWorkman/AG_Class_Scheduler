@@ -12,7 +12,7 @@ import numpy as np
 
 from sla_ga.catalog import Catalog
 from sla_ga.config import GAConfig
-from sla_ga.schedule import check_population
+from sla_ga.schedule import check_population, check_schedule
 from sla_ga.scoring import Scoring
 from sla_ga.types import N_ACTIVITIES, Entry, FitnessArray, Population, Schedule, ViolationCounts
 
@@ -34,13 +34,13 @@ VIOLATION_KEYS: tuple[str, ...] = (
 # Optional rule entries (O1-O3) are not violations.
 _VIOLATION_OF: dict[str, str] = {
     "F1": "room_conflicts",
-    "F4": "facilitator_double_booked",
-    "F5a": "facilitator_overloaded",
-    "F5b": "facilitator_underloaded",
     "F2a": "room_too_small",
     "F2b": "room_too_big",
     "F2c": "room_too_big",
     "F3": "non_listed_facilitator",
+    "F4": "facilitator_double_booked",
+    "F5a": "facilitator_overloaded",
+    "F5b": "facilitator_underloaded",
     "F6": "special_rule",
     "P2": "special_rule",
     "P4": "special_rule",
@@ -49,17 +49,10 @@ _VIOLATION_OF: dict[str, str] = {
 }
 
 
-
 def _add(entries: list[Entry], rule: str, who: str, points: float) -> None:
     """Append (rule, who, points) unless points is 0 (possible in a changed scoring file)."""
     if points:
         entries.append((rule, who, points))
-
-
-def _pair_name(catalog: Catalog, a: int, b: int) -> str:
-    """Two activity names joined by "+", in catalog order: "SLA101A+SLA191B"."""
-    first, second = sorted((a, b))
-    return f"{catalog.activity_names[first]}+{catalog.activity_names[second]}"
 
 
 def _columns(s: Schedule) -> tuple[list[int], list[int], list[int]]:
@@ -77,13 +70,14 @@ class FitnessEvaluator:
         Raises:
             TypeError: an argument is not a Catalog, Scoring or GAConfig.
         """
-        for name, value, kind in (("catalog", catalog, Catalog), ("scoring", scoring, Scoring),
+        for name, value, kind in (("catalog", catalog, Catalog),
+                                  ("scoring", scoring, Scoring),
                                   ("config", config, GAConfig)):
             if not isinstance(value, kind):
                 raise TypeError(f"{name} must be a {kind.__name__}, got {type(value).__name__}")
-        self._catalog = catalog
-        self._scoring = scoring
-        self._config = config
+        self._catalog: Catalog = catalog
+        self._scoring: Scoring = scoring
+        self._config: GAConfig = config
         # room index -> True if the room is in a far building (Roman, Beach); used by F6 and P5
         self._far_room: list[bool] = [scoring.is_far_building(b) for b in catalog.building]
 
@@ -93,11 +87,7 @@ class FitnessEvaluator:
         Raises:
             ValueError: schedule is not an (11, 3) integer array with every value in range.
         """
-        # reuse check_population by treating one schedule as a population of 1
-        try:
-            check_population(schedule[np.newaxis] if isinstance(schedule, np.ndarray) else schedule)
-        except ValueError as error:
-            raise ValueError(f"bad schedule: {error}") from None
+        check_schedule(schedule)
         entries: list[Entry] = []
         entries += self._room_conflicts(schedule)
         entries += self._room_size(schedule)
@@ -140,6 +130,22 @@ class FitnessEvaluator:
                 counts[key] += 1
         return counts
 
+    # Helpers shared by the pair rules (F6, P1-P6)
+
+    def _pair_name(self, a: int, b: int) -> str:
+        """Two activity names joined by "+", in catalog order: "SLA101A+SLA191B"."""
+        first, second = sorted((a, b))
+        return f"{self._catalog.activity_names[first]}+{self._catalog.activity_names[second]}"
+
+    def _hour_gap(self, times: list[int], a: int, b: int) -> int:
+        """Hours between activities a and b (0 = same slot, 1 = back-to-back)."""
+        hours = self._catalog.hours
+        return abs(hours[times[a]] - hours[times[b]])
+
+    def _far_mismatch(self, rooms: list[int], a: int, b: int) -> bool:
+        """True if exactly one of the two activities is in a far building (Roman, Beach)."""
+        return self._far_room[rooms[a]] != self._far_room[rooms[b]]
+
     # Rule methods, one per rule group
 
     def _room_conflicts(self, s: Schedule) -> list[Entry]:
@@ -153,22 +159,23 @@ class FitnessEvaluator:
         return entries
 
     def _room_size(self, s: Schedule) -> list[Entry]:
-        """F2: capacity < enrollment -0.5, > 3x -0.4, > 1.5x -0.2, else +0.3 (strict, in that order).
-        Skipped when config.room_size_scaling is on (O1 replaces it)."""
+        """F2: capacity < enrollment -0.5, > 3x -0.4, > 1.5x -0.2, else +0.3.
+        Strict comparisons, checked in that order. Skipped when config.room_size_scaling
+        is on (O1 replaces it)."""
         if self._config.room_size_scaling:
             return []
         rooms, _, _ = _columns(s)
         size = self._scoring.room_size
         entries: list[Entry] = []
         for a in range(N_ACTIVITIES):
-            cap = self._catalog.capacity[rooms[a]]
-            enr = self._catalog.enrollment[a]
+            capacity = self._catalog.capacity[rooms[a]]
+            enrollment = self._catalog.enrollment[a]
             # very big (3x) before big (1.5x): every room over 3x is also over 1.5x
-            if cap < enr:
+            if capacity < enrollment:
                 rule, key = "F2a", "too_small"
-            elif cap > size["very_big_ratio"] * enr:
+            elif capacity > size["very_big_ratio"] * enrollment:
                 rule, key = "F2b", "very_big"
-            elif cap > size["big_ratio"] * enr:
+            elif capacity > size["big_ratio"] * enrollment:
                 rule, key = "F2c", "big"
             else:
                 rule, key = "F2d", "good_fit"
@@ -178,10 +185,11 @@ class FitnessEvaluator:
     def _facilitator_preference(self, s: Schedule) -> list[Entry]:
         """F3: preferred +0.5, other +0.2, unlisted -0.1, via catalog.facilitator_category."""
         _, _, facs = _columns(s)
+        preference = self._scoring.facilitator_preference
         entries: list[Entry] = []
         for a in range(N_ACTIVITIES):
-            category = self._catalog.facilitator_category(a, facs[a])  # "preferred" | "other" | "unlisted"
-            _add(entries, "F3", self._catalog.activity_names[a], self._scoring.facilitator_preference[category])
+            category = self._catalog.facilitator_category(a, facs[a])  # preferred/other/unlisted
+            _add(entries, "F3", self._catalog.activity_names[a], preference[category])
         return entries
 
     def _facilitator_same_slot(self, s: Schedule) -> list[Entry]:
@@ -198,16 +206,16 @@ class FitnessEvaluator:
 
     def _facilitator_total_load(self, s: Schedule) -> list[Entry]:
         """F5a: -0.5 per activity if the facilitator has more than 4.
-        F5b: -0.4 per activity when scoring.is_underloaded(f, count)."""
+        F5b: -0.4 per activity when scoring.is_underloaded(fac, count)."""
         _, _, facs = _columns(s)
         total = Counter(facs)  # facilitator -> number of activities they oversee
         load = self._scoring.facilitator_load
         entries: list[Entry] = []
         for a in range(N_ACTIVITIES):
-            f, name = facs[a], self._catalog.activity_names[a]
-            if total[f] > load["max_activities"]:
+            fac, name = facs[a], self._catalog.activity_names[a]
+            if total[fac] > load["max_activities"]:
                 _add(entries, "F5a", name, load["over_max"])
-            elif self._scoring.is_underloaded(f, total[f]):  # handles Tyler's exception
+            elif self._scoring.is_underloaded(fac, total[fac]):  # handles Tyler's exception
                 _add(entries, "F5b", name, load["under_min"])
         return entries
 
@@ -215,53 +223,50 @@ class FitnessEvaluator:
         """F6: +0.5 per pair of a facilitator's activities in back-to-back slots,
         then a separate -0.4 entry if exactly one of the two rooms is Roman or Beach."""
         rooms, times, facs = _columns(s)
-        hours = self._catalog.hours
-        rule = self._scoring.consecutive_slots
+        consecutive = self._scoring.consecutive_slots
         entries: list[Entry] = []
         for a, b in combinations(range(N_ACTIVITIES), 2):  # each pair once, a < b
-            if facs[a] != facs[b] or abs(hours[times[a]] - hours[times[b]]) != 1:
+            if facs[a] != facs[b] or self._hour_gap(times, a, b) != 1:
                 continue
-            who = _pair_name(self._catalog, a, b)
-            _add(entries, "F6", who, rule["bonus"])
-            if self._far_room[rooms[a]] != self._far_room[rooms[b]]:  # exactly one is far
-                _add(entries, "F6", who, rule["far_building_mismatch"])
+            who = self._pair_name(a, b)
+            _add(entries, "F6", who, consecutive["bonus"])
+            if self._far_mismatch(rooms, a, b):
+                _add(entries, "F6", who, consecutive["far_building_mismatch"])
         return entries
 
     def _sla_section_pairs(self, s: Schedule) -> list[Entry]:
         """P1-P4: SLA101 A/B and SLA191 A/B. More than 4 hours apart +0.5, same slot -0.5."""
         _, times, _ = _columns(s)
-        hours = self._catalog.hours
-        rule = self._scoring.section_pairs
+        section = self._scoring.section_pairs
         entries: list[Entry] = []
         for far_id, same_id, (a, b) in (("P1", "P2", self._catalog.sla101),
                                         ("P3", "P4", self._catalog.sla191)):
-            gap = abs(hours[times[a]] - hours[times[b]])
-            who = _pair_name(self._catalog, a, b)
-            if gap > rule["far_apart_more_than_hours"]:  # strict: only 10 AM + 3 PM
-                _add(entries, far_id, who, rule["far_apart"])
+            gap = self._hour_gap(times, a, b)
+            who = self._pair_name(a, b)
+            if gap > section["far_apart_more_than_hours"]:  # strict: only 10 AM + 3 PM
+                _add(entries, far_id, who, section["far_apart"])
             elif gap == 0:
-                _add(entries, same_id, who, rule["same_slot"])
+                _add(entries, same_id, who, section["same_slot"])
         return entries
 
     def _sla_cross_pairs(self, s: Schedule) -> list[Entry]:
         """P5, P6 on all 4 (SLA101, SLA191) pairs: 1 hour apart +0.5 (then a separate -0.4
         Roman/Beach entry), 2 hours apart +0.25, same slot -0.25."""
         rooms, times, _ = _columns(s)
-        hours = self._catalog.hours
-        rule = self._scoring.cross_pairs
+        cross = self._scoring.cross_pairs
         entries: list[Entry] = []
         for a in self._catalog.sla101:
             for b in self._catalog.sla191:  # 2 x 2 = 4 pairs, each scored once
-                gap = abs(hours[times[a]] - hours[times[b]])
-                who = _pair_name(self._catalog, a, b)
+                gap = self._hour_gap(times, a, b)
+                who = self._pair_name(a, b)
                 if gap == 1:
-                    _add(entries, "P5", who, rule["consecutive"])
-                    if self._far_room[rooms[a]] != self._far_room[rooms[b]]:  # exactly one is far
-                        _add(entries, "P5", who, rule["far_building_mismatch"])
+                    _add(entries, "P5", who, cross["consecutive"])
+                    if self._far_mismatch(rooms, a, b):
+                        _add(entries, "P5", who, cross["far_building_mismatch"])
                 elif gap == 2:
-                    _add(entries, "P6", who, rule["one_hour_gap"])
+                    _add(entries, "P6", who, cross["one_hour_gap"])
                 elif gap == 0:
-                    _add(entries, "P6", who, rule["same_slot"])
+                    _add(entries, "P6", who, cross["same_slot"])
         return entries
 
     def _optional_rules(self, s: Schedule) -> list[Entry]:
