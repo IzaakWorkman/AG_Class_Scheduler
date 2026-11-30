@@ -16,8 +16,10 @@ import plotext as plt
 from sla_ga.catalog import Catalog
 from sla_ga.config import CROSSOVERS, PAIRINGS, GAConfig
 from sla_ga.engine import GAEngine, GenerationStats
+from sla_ga.experiments import SWEEP_CHART, SWEEP_CSV, run_sweep, summarize
 from sla_ga.report import GROUP_OPTIONS, SHOW_OPTIONS, SORT_OPTIONS, Reporter
 from sla_ga.scoring import Scoring
+from sla_ga.types import SweepRow
 
 COMMANDS = ("run", "sweep")
 OUTPUT_DIR = Path("output")  # relative to the repo root, where the README says to run from
@@ -196,7 +198,12 @@ def main() -> None:
     """
     args = parse_args()
     if args.command == "sweep":
-        sys.exit("The sweep command isn't available yet (task 4.6).")
+        _sweep(args)
+        return
+    # Check before the run, not at the chart: otherwise a whole run finishes before the crash.
+    if not hasattr(plt, "plot"):
+        sys.exit("This plotext version has no plot() function (plotext 6 removed it). "
+                 "Run: pip install -r requirements.txt  (it installs plotext 5.x)")
 
     try:
         config = make_config(args)
@@ -229,6 +236,35 @@ def main() -> None:
     print(f"Fitness history and log: {run_dir}")
 
 
+def _sweep(args: argparse.Namespace) -> None:
+    """The sweep command: run every rate on every seed, print each run and a summary per rate."""
+    try:
+        config = make_config(args)  # every setting except the rate and seed, which the sweep sets
+    except ValueError as error:
+        sys.exit(f"Cannot start the sweep: {error}")
+
+    print(f"Sweeping {len(args.rates)} rates x {len(args.seeds)} seeds = {len(args.rates) * len(args.seeds)} runs")
+    try:
+        rows = run_sweep(args.rates, args.seeds, config, on_row=_print_sweep_row)
+    except (ValueError, OSError) as error:  # a bad rate or seed, auto-halve on, or a missing data file
+        sys.exit(f"Cannot run the sweep: {error}")
+    except KeyboardInterrupt:  # the CSV gets each finished run as it ends
+        sys.exit(f"\nSweep interrupted. Finished runs are in {SWEEP_CSV}")
+
+    print("\nMean final best fitness per rate (same seeds for every rate)")
+    print(f"{'Rate':>10}  {'Mean':>7}  {'Lowest':>7}  {'Highest':>7}")
+    for rate, mean, low, high in summarize(rows):
+        print(f"{rate:>10g}  {mean:7.2f}  {low:7.2f}  {high:7.2f}")
+    print(f"\nResults: {SWEEP_CSV}\nChart:   {SWEEP_CHART}")
+
+
+def _print_sweep_row(row: SweepRow) -> None:
+    """One progress line per finished run."""
+    rate, seed, final_best, final_average, generations, seconds = row
+    print(f"Rate {rate:<9g} Seed {seed:<4} Best {final_best:7.2f}  Avg {final_average:7.2f}  "
+          f"{generations:>4} generations  {seconds:5.1f} s")
+
+
 def _new_run_dir(seed: int) -> Path:
     """output/run_<YYYYMMDD-HHMMSS>_seed<seed>, with _2, _3, ... added if that folder exists
     (two runs with the same seed in the same second). Same naming as the GUI."""
@@ -241,3 +277,5 @@ def _new_run_dir(seed: int) -> Path:
 
 if __name__ == "__main__":
     main()
+
+
