@@ -61,6 +61,19 @@ def check_population(pop: Population) -> None:
             )
 
 
+def check_schedule(schedule: Schedule) -> None:
+    """Raise ValueError if schedule is not one (11, 3) integer array with every value in range.
+
+    Same checks as check_population, run on a population of one.
+    """
+    if not isinstance(schedule, np.ndarray):
+        raise ValueError(f"schedule must be a NumPy array, got {type(schedule).__name__}")
+    try:
+        check_population(schedule[np.newaxis])
+    except ValueError as error:
+        raise ValueError(f"bad schedule: {error}") from None
+
+
 @dataclass(frozen=True)
 class ActivityRow:
     """One activity of a schedule, with names instead of indices."""
@@ -80,14 +93,41 @@ class ScheduleView:
     def __init__(self, schedule: Schedule, catalog: Catalog) -> None:
         """Store a copy of the schedule and the catalog.
 
+        The copy is read-only, and the 11 rows are built once here, so later changes
+        to the original array never show up in the view.
+
         Raises:
+            TypeError: catalog is not a Catalog.
             ValueError: schedule is not (11, 3) or a value is out of range.
         """
-        raise NotImplementedError
+        if not isinstance(catalog, Catalog):
+            raise TypeError(f"catalog must be a Catalog, got {type(catalog).__name__}")
+        check_schedule(schedule)
+
+        self._schedule: Schedule = schedule.copy()
+        self._schedule.flags.writeable = False
+        self._catalog: Catalog = catalog
+
+        rows: list[ActivityRow] = []
+        for a, (room, time, facilitator) in enumerate(self._schedule.tolist()):
+            rows.append(ActivityRow(
+                activity=catalog.activity_names[a],
+                time=catalog.time_names[time],
+                room=catalog.room_names[room],
+                building=catalog.building[room],
+                facilitator=catalog.facilitator_names[facilitator],
+                enrollment=catalog.enrollment[a],
+                capacity=catalog.capacity[room],
+            ))
+        self._rows: tuple[ActivityRow, ...] = tuple(rows)
+        self._by_name: dict[str, ActivityRow] = {row.activity: row for row in rows}
 
     def rows(self) -> list[ActivityRow]:
-        """One ActivityRow per activity, in catalog order."""
-        raise NotImplementedError
+        """One ActivityRow per activity, in catalog order.
+
+        A new list each call, so the caller can sort or slice it freely.
+        """
+        return list(self._rows)
 
     def activity(self, name: str) -> ActivityRow:
         """The row for one activity, e.g. view.activity("SLA101A").room.
@@ -95,4 +135,6 @@ class ScheduleView:
         Raises:
             KeyError: name is not an activity in the catalog.
         """
-        raise NotImplementedError
+        if name not in self._by_name:
+            raise KeyError(f"unknown activity {name!r}; choose from {', '.join(self._by_name)}")
+        return self._by_name[name]
