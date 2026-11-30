@@ -8,6 +8,7 @@ Bad input raises early with a clear message; the GUI shows that message in the t
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
 import matplotlib.axes
 import numpy as np
@@ -198,7 +199,7 @@ def _bar_chart(ax: Axes, names: list[str], counts: Sequence[int] | np.ndarray, t
     _style(ax, grid_axis="x")
 
 
-def _style(ax: Axes, grid_axis: str) -> None:
+def _style(ax: Axes, grid_axis: Literal["x", "y"]) -> None:
     """Light grid behind the data along the value axis; no top or right border."""
     ax.grid(axis=grid_axis, color=GRID_COLOR, linewidth=0.8)
     ax.set_axisbelow(True)
@@ -223,15 +224,13 @@ def _check_axes(ax: object) -> None:
         raise TypeError(f"ax must be a Matplotlib Axes, got {type(ax).__name__}")
 
 
-def _require_list(name: str, value: object) -> None:
-    """Raise TypeError unless value is a list."""
-    if not isinstance(value, list):
-        raise TypeError(f"{name} must be a list, got {type(value).__name__}")
-
+# Each check tests isinstance(..., list) itself rather than through a shared helper: the type
+# checker only knows the value is a list (and so can be looped over) when the test is in view.
 
 def _check_history(history: object) -> None:
     """Raise TypeError unless history is a list of GenerationStats (an empty list is fine)."""
-    _require_list("history", history)
+    if not isinstance(history, list):
+        raise TypeError(f"history must be a list, got {type(history).__name__}")
     for stats in history:
         if not isinstance(stats, GenerationStats):
             raise TypeError(f"history must hold GenerationStats, found {type(stats).__name__}")
@@ -239,7 +238,8 @@ def _check_history(history: object) -> None:
 
 def _check_rates(rates: object) -> None:
     """Raise unless rates is a list of (generation, old rate, new rate, reason) tuples."""
-    _require_list("rates", rates)
+    if not isinstance(rates, list):
+        raise TypeError(f"rates must be a list, got {type(rates).__name__}")
     for entry in rates:
         ok = (isinstance(entry, tuple) and len(entry) == 4 and is_int(entry[0]) and entry[0] >= 0
               and is_number(entry[1]) and is_number(entry[2]) and isinstance(entry[3], str))
