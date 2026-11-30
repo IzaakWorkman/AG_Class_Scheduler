@@ -10,6 +10,7 @@ from itertools import combinations
 
 import numpy as np
 
+from sla_ga import optional_rules
 from sla_ga.catalog import Catalog
 from sla_ga.config import GAConfig
 from sla_ga.schedule import check_population, check_schedule
@@ -97,7 +98,7 @@ class FitnessEvaluator:
         entries += self._facilitator_consecutive(schedule)
         entries += self._sla_section_pairs(schedule)
         entries += self._sla_cross_pairs(schedule)
-        # Optional task: add self._optional_rules(schedule) here once it is written.
+        entries += self._optional_rules(schedule)  # O1-O3, only the ones switched on in GAConfig
         return entries
 
     def score(self, schedule: Schedule) -> float:
@@ -270,5 +271,17 @@ class FitnessEvaluator:
         return entries
 
     def _optional_rules(self, s: Schedule) -> list[Entry]:
-        """Call the optional_rules.py functions whose config switch is on."""
-        raise NotImplementedError
+        """Call the optional_rules.py functions whose config switch is on.
+
+        With every switch off this adds nothing, so the score is the base rubric.
+        O1 replaces F2: _room_size already returns no entries when room_size_scaling is on.
+        """
+        catalog, scoring, config = self._catalog, self._scoring, self._config
+        entries: list[Entry] = []
+        if config.room_size_scaling:
+            entries += optional_rules.room_size_scaling_rows(s, catalog, scoring)   # O1
+        if config.time_preferences:
+            entries += optional_rules.time_preference_rows(s, catalog, scoring)     # O2
+        if config.equipment:
+            entries += optional_rules.equipment_rows(s, catalog, scoring)           # O3
+        return entries
