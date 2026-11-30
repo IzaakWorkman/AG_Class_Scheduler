@@ -90,7 +90,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     run = commands.add_parser("run", parents=[shared], help="run the GA once (default)")
     run.add_argument("--seed", type=int, default=defaults.seed,
-                     help="random seed (default: random, printed and saved)")
+                     help="random seed, 0 or more (default: random, printed and saved)")
     run.add_argument("--mutation", dest="mutation_rate", type=float, default=defaults.mutation_rate,
                      help="mutation rate, greater than 0 and at most 1 (default %(default)s)")
     run.add_argument("--show", choices=SHOW_OPTIONS, default="first6",
