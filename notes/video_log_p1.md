@@ -138,3 +138,62 @@ past periods of little improvement; v asks how the mutation rate affected perfor
   question v.
 - The 2026-11-28 integration note is resolved: with 1.2 and 1.3 written, GAEngine builds and
   runs. Only my partner's 3.2 swap is left before the real rules run in the repo.
+
+## 2026-11-30: Reporter, charts, CLI, optional rules, sweep (tasks 3.1, 4.3, 3.3, 3.4, 4.6)
+
+- **plotext 6 silently removed the API the CLI uses.** My editor's environment had plotext 6,
+  so Pylance flagged 9 "not a known attribute" errors (plot, title, show, ...). Worse, running
+  `python cli.py` would have done the whole GA run and only then crashed at the chart. Fix:
+  `pip install -r requirements.txt` (it keeps plotext below 6), and cli.py now checks for
+  plotext's plot() before the run starts and says exactly what to install. (Question i)
+- **Chart problems only showed up once the charts were drawn and looked at.** The code was
+  correct and every check passed, but:
+  - the fitness legend in the top-left covered the Best line early in every run
+  - the rate-change labels sat on top of the fitness lines once they flattened out
+  - the sweep chart's footnote overlapped the x-axis label
+
+  Fix: legend in one row under the chart, an empty band at the top for the rate labels, and
+  the footnote turned into a legend entry. Lesson: render a chart and look at it before calling
+  it done. (Question i)
+- **Design decisions for the GUI charts** (worth one sentence in the video):
+  - No second y-axis for the mutation rate. Two scales on one chart make unrelated lines look
+    related, so rate changes are dotted lines labeled with the new rate.
+  - Bars instead of the assignment's suggested pies. The counts are small and close together
+    (1, 2, 1, 4), and pie slices disappear and recolor between live redraws; bars keep every
+    room and violation type in a fixed place.
+- **Type checker vs. a helper function.** Pylance reported "object is not iterable" after a
+  shared `_require_list()` helper had already checked the value was a list. Type checkers only
+  narrow a type when the isinstance test is in the same function. Fix: each check does its own
+  isinstance. (Question i)
+- **Room-size scaling left a gap before 3.4.** Turning scaling on switches off the normal
+  room-size rule (F2), but its replacement (O1) wasn't hooked up yet, so a seed-3 run put
+  SLA191A's 45 students in Slater 003's 32 seats with no penalty. After 3.4 every activity fits
+  (tightly: 45/48, 30/32). (Question i)
+- **Room-size violations vanish when scaling is on.** F2 is off and optional-rule entries don't
+  count as violations, so room_too_small and room_too_big always show 0, even for a room that
+  really is too small. That would make the base vs. optional comparison (4.8) wrong. Proposed
+  fix: split O1 into O1a (too small) and O1b (size bands) so they map to the same violation
+  types F2 does. Waiting on my partner, since optional_rules.py is their file. (Questions i, iv)
+- **First mutation sweep (preview, not the official 4.7 run).** Same 5 seeds for every rate;
+  real fitness rules, with the evaluator swapped in only in memory because 3.2 isn't on main yet.
+  25 runs took 15 s.
+
+  | Rate | Mean final best | Lowest | Highest |
+  |---|---|---|---|
+  | 0.01 | 14.49 | 13.80 | 15.25 |
+  | 0.005 | 14.10 | 12.90 | 14.90 |
+  | 0.0025 | 13.42 | 12.45 | 14.50 |
+  | 0.00125 | 12.75 | 11.70 | 13.70 |
+  | 0.000625 | 11.34 | 9.50 | 12.90 |
+
+  - Every halving made the mean final best worse, so the plan's rule ("keep halving while it
+    improves") keeps 0.01. (Question v)
+  - Lower rates lose variety: at 0.000625 the final average is almost the final best (seed 1:
+    12.00 vs. 11.95), while at 0.01 there's still a gap (15.25 vs. 15.02). With too little
+    mutation the population converges early and stops finding better schedules.
+    (Questions iii, v)
+  - 0.01 is the highest rate tested and also the best, so 4.7 should try rates above it too
+    (0.02, 0.04) to see where it peaks.
+  - Open question for 4.7/4.8: auto-halve lowers the rate at a plateau, but this sweep says
+    lower rates do worse here. Worth checking whether auto-halve actually helps.
+    (Question iii)
