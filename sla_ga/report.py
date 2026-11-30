@@ -60,6 +60,7 @@ class Reporter:
         self._run_dir: Path = run_dir
         self._catalog: Catalog = catalog
         self._config: GAConfig | None = config
+        self._last_rate: float | None = None  # previous generation's mutation rate, to log changes
 
         run_dir.mkdir(parents=True)
         self._csv_file: TextIO = open(run_dir / CSV_NAME, "w", newline="", encoding="utf-8")
@@ -76,7 +77,8 @@ class Reporter:
 
     def on_generation(self, stats: GenerationStats) -> None:
         """Append one CSV row (improvement_pct blank at generation 0) and one
-        timestamped log line with the best schedule; flush both.
+        timestamped log line with the best schedule; flush both. When the mutation
+        rate differs from the previous generation's, log that change on its own line first.
 
         Raises:
             TypeError: stats is not a GenerationStats.
@@ -95,6 +97,13 @@ class Reporter:
             improvement, stats.mutation_rate,
             *(stats.violations[key] for key in VIOLATION_KEYS),
         ])
+
+        # A rate change gets its own line, so CLI runs (no GUI tracker list) still record it.
+        # The Reporter can't tell auto-halve from a manual change, so no reason is written.
+        if self._last_rate is not None and stats.mutation_rate != self._last_rate:
+            self._log_file.write(f"{when}  generation {stats.generation:>4}  "
+                                 f"mutation rate {self._last_rate:g} -> {stats.mutation_rate:g}\n")
+        self._last_rate = stats.mutation_rate
 
         # One line per generation keeps the log easy to scan; each schedule row is [room, time, facilitator].
         schedule = stats.best_schedule.tolist()
