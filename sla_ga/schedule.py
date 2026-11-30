@@ -9,16 +9,11 @@ from typing import Final
 import numpy as np
 
 from sla_ga.catalog import Catalog
+from sla_ga.checks import is_int, require
 from sla_ga.types import DOMAIN_SIZES, N_ACTIVITIES, Generator, Population, Schedule
 
 COLUMN_NAMES: Final = ("room", "time", "facilitator")  # one per DOMAIN_SIZES entry
 N_COLUMNS: Final = len(DOMAIN_SIZES)
-
-
-def _require(ok: bool, message: str) -> None:
-    """Raise ValueError(message) unless ok."""
-    if not ok:
-        raise ValueError(message)
 
 
 def random_population(rng: Generator, size: int) -> Population:
@@ -28,8 +23,7 @@ def random_population(rng: Generator, size: int) -> Population:
     Raises:
         ValueError: size is not an int, or size < 1.
     """
-    _require(isinstance(size, (int, np.integer)) and not isinstance(size, bool) and size >= 1,
-             f"size must be an int >= 1, got {size!r}")
+    require(is_int(size) and size >= 1, f"size must be an int >= 1, got {size!r}")
     # high is exclusive and broadcasts over the last axis: rooms < 9, times < 6, facilitators < 10.
     return rng.integers(0, DOMAIN_SIZES, size=(int(size), N_ACTIVITIES, N_COLUMNS), dtype=np.int8)
 
@@ -41,14 +35,14 @@ def check_population(pop: Population) -> None:
     Checks run in order, so each one can rely on the ones before it:
     array -> integer dtype -> shape -> value ranges.
     """
-    _require(isinstance(pop, np.ndarray),
-             f"population must be a NumPy array, got {type(pop).__name__}")
-    _require(np.issubdtype(pop.dtype, np.integer),
-             f"population must hold integers, got dtype {pop.dtype}")
+    require(isinstance(pop, np.ndarray),
+            f"population must be a NumPy array, got {type(pop).__name__}")
+    require(np.issubdtype(pop.dtype, np.integer),
+            f"population must hold integers, got dtype {pop.dtype}")
     expected = (N_ACTIVITIES, N_COLUMNS)
-    _require(pop.ndim == 3 and pop.shape[1:] == expected,
-             f"population must have shape (N, {N_ACTIVITIES}, {N_COLUMNS}), got {pop.shape}")
-    _require(pop.shape[0] >= 1, "population is empty (N = 0)")
+    require(pop.ndim == 3 and pop.shape[1:] == expected,
+            f"population must have shape (N, {N_ACTIVITIES}, {N_COLUMNS}), got {pop.shape}")
+    require(pop.shape[0] >= 1, "population is empty (N = 0)")
 
     for column, (name, limit) in enumerate(zip(COLUMN_NAMES, DOMAIN_SIZES)):
         values = pop[..., column]  # every schedule, every activity, this column
@@ -66,8 +60,8 @@ def check_schedule(schedule: Schedule) -> None:
 
     Same checks as check_population, run on a population of one.
     """
-    if not isinstance(schedule, np.ndarray):
-        raise ValueError(f"schedule must be a NumPy array, got {type(schedule).__name__}")
+    require(isinstance(schedule, np.ndarray),
+            f"schedule must be a NumPy array, got {type(schedule).__name__}")
     try:
         check_population(schedule[np.newaxis])
     except ValueError as error:
