@@ -22,7 +22,8 @@ rubric and improved over generations.
 ## Requirements
 
 - Python 3.14.8
-- The packages in `requirements.txt`: numpy, scipy, matplotlib, plotext
+- The packages in `requirements.txt`: numpy, scipy, matplotlib and plotext 5.x
+  (plotext 6.0 replaced the API the CLI chart uses, so `requirements.txt` keeps it below 6)
 - Tkinter for the GUI (included with the standard Python installers)
 
 ## Setup
@@ -53,7 +54,7 @@ the other flags also work with `sweep`. `python cli.py --help` lists them all.
 | Flag | Values | Default |
 | --- | --- | --- |
 | `--pop` | Population size: at least 250 and a multiple of 4 | 252 |
-| `--seed` | Any integer | Random (printed and saved) |
+| `--seed` | An integer, 0 or more | Random (printed and saved) |
 | `--mutation` | Mutation rate, greater than 0 and at most 1 | 0.01 |
 | `--temperature` | Softmax temperature, greater than 0 | 1.0 |
 | `--pairing` | `softmax`, `tournament`, `random` | `softmax` |
@@ -106,8 +107,10 @@ sla_ga/
   catalog.py          Catalog: loads and checks sla_catalog.json
   scoring.py          Scoring: loads and checks scoring.json
   config.py           GAConfig: every run setting
-  schedule.py         random populations and a readable view of a schedule
+  checks.py           shared input checks (require, is_int, is_number)
+  schedule.py         random populations, schedule checks and a readable view of a schedule
   fitness.py          FitnessEvaluator: the Appendix A rules
+  fake_evaluator.py   stand-in scorer used until FitnessEvaluator is wired in (task 3.2)
   optional_rules.py   room-size scaling, time preferences, equipment
   operators.py        pairing, crossover and mutation
   engine.py           GAEngine: the generation loop
