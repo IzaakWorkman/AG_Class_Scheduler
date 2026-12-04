@@ -8,7 +8,6 @@ import numpy as np
 
 from sla_ga.catalog import Catalog
 from sla_ga.config import GAConfig
-from sla_ga.fake_evaluator import FakeEvaluator
 from sla_ga.fitness import FitnessEvaluator
 from sla_ga.operators import (
     Crossover, MutationRateTracker, Mutator, Pairing, make_crossover, make_pairing,
@@ -72,8 +71,7 @@ class GAEngine:
         self._scoring: Scoring = scoring
         self.seed: int = config.seed if config.seed is not None else int(np.random.SeedSequence().entropy % 2**32)
         self._rng: Generator = np.random.Generator(np.random.PCG64DXSM(self.seed))
-        # Task 3.2: swap FakeEvaluator for FitnessEvaluator here.
-        self._evaluator: FitnessEvaluator = FakeEvaluator(catalog, scoring, config)
+        self._evaluator: FitnessEvaluator = FitnessEvaluator(catalog, scoring, config)
         self._pairing: Pairing = make_pairing(config)
         self._crossover: Crossover = make_crossover(config)
         self._mutator: Mutator = Mutator(config.mutation_rate)
