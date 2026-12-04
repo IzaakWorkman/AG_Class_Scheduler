@@ -34,6 +34,13 @@ OK_BG, BAD_BG = "white", "#f6c6c6"
 CHART_TABS = ("Fitness Over Generations", "Constraint Violations", "Course Load", "Room Utilization")
 MATRIX_COLUMNS = ("Generation", "Best", "Average", "Worst", "Improvement %", "Mutation Rate")
 STATUS_FIELDS = ("Generation", "Best Fitness", "Improvement", "Stop Reason")
+# Schedule tab dropdowns: Title Case labels (Shared Definitions 3) -> Reporter option values.
+SCHEDULE_CHOICES: dict[str, dict[str, str]] = {
+    "Show": dict(zip(("Show First 6", "Show All"), SHOW_OPTIONS, strict=True)),
+    "Sort By": dict(zip(("Sort By Time", "Sort By Activity"), SORT_OPTIONS, strict=True)),
+    "Group By": dict(zip(("No Grouping", "Group By Building", "Group By Facilitator"), GROUP_OPTIONS, strict=True)),
+}
+SCHEDULE_DEFAULTS = {"Show": "all", "Sort By": "time", "Group By": "none"}
 
 
 def _is_int(text: str) -> bool:
@@ -189,11 +196,10 @@ class App:
         notebook.add(schedule, text="Schedule")
         options = ttk.Frame(schedule)
         options.pack(fill="x")
-        for label, values, default in (("Show", SHOW_OPTIONS, "all"), ("Sort By", SORT_OPTIONS, "time"),
-                                       ("Group By", GROUP_OPTIONS, "none")):
+        for label, choices in SCHEDULE_CHOICES.items():
             ttk.Label(options, text=label).pack(side="left", padx=(0, 4))
-            var = tk.StringVar(value=default)
-            box = ttk.Combobox(options, textvariable=var, values=values, state="readonly", width=12)
+            var = tk.StringVar(value=next(k for k, v in choices.items() if v == SCHEDULE_DEFAULTS[label]))
+            box = ttk.Combobox(options, textvariable=var, values=list(choices), state="readonly", width=20)
             box.pack(side="left", padx=(0, 12))
             box.bind("<<ComboboxSelected>>", lambda _event: self._show_schedule())
             self._vars[label] = var
@@ -315,7 +321,7 @@ class App:
             run_dir, n = OUTPUT_DIR / name, 2
             while run_dir.exists():  # Reset + Start within a second with the same seed: never overwrite a run
                 run_dir, n = OUTPUT_DIR / f"{name}_{n}", n + 1
-            reporter = Reporter(run_dir, catalog)
+            reporter = Reporter(run_dir, catalog, config)
         except Exception as error:  # show any setup failure instead of a silent traceback
             messagebox.showerror("Cannot Start Run", f"{type(error).__name__}: {error}")
             return
@@ -417,8 +423,8 @@ class App:
         if not self._history or self._reporter is None:
             return
         try:
-            text = self._reporter.format_schedule(self._history[-1].best_schedule, self._vars["Show"].get(),
-                                                  self._vars["Sort By"].get(), self._vars["Group By"].get())
+            show, sort_by, group_by = (SCHEDULE_CHOICES[k][self._vars[k].get()] for k in SCHEDULE_CHOICES)
+            text = self._reporter.format_schedule(self._history[-1].best_schedule, show, sort_by, group_by)
         except Exception as error:
             text = f"Cannot show the schedule: {type(error).__name__}: {error}"
         self._schedule_text.configure(state="normal")
