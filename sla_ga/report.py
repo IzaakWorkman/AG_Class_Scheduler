@@ -149,10 +149,12 @@ class Reporter:
             rows.sort(key=self._time_index)
         return rows
 
-    def _table(self, rows: list[ActivityRow]) -> str:
-        """Header, a dashed rule, then one line per row; each column as wide as its longest cell."""
+    def _table(self, rows: list[ActivityRow], width_rows: list[ActivityRow] | None = None) -> str:
+        """Header, a dashed rule, then one line per row; each column as wide as its longest cell
+        in width_rows (default: rows), so grouped tables can share one set of column widths."""
         body = [_row_cells(row) for row in rows]
-        widths = [max(len(cells[col]) for cells in [TABLE_HEADER, *body]) for col in range(len(TABLE_HEADER))]
+        sized = [_row_cells(row) for row in width_rows or rows]
+        widths = [max(len(cells[col]) for cells in [TABLE_HEADER, *sized]) for col in range(len(TABLE_HEADER))]
         rule = tuple("-" * width for width in widths)
 
         def line(cells: tuple[str, ...]) -> str:
@@ -175,7 +177,7 @@ class Reporter:
         def earliest_time(group: tuple[str, list[ActivityRow]]) -> int:
             return min(self._time_index(row) for row in group[1])
 
-        sections = [f"{group_by.title()}: {name}\n{self._table(group_rows)}"   # e.g. "Building: Loft"
+        sections = [f"{group_by.title()}: {name}\n{self._table(group_rows, rows)}"   # e.g. "Building: Loft"
                     for name, group_rows in sorted(groups.items(), key=earliest_time)]
         return "\n\n".join(sections)
 
@@ -255,7 +257,7 @@ def _timestamp_text(stats: GenerationStats) -> str:
 def _row_cells(row: ActivityRow) -> tuple[str, ...]:
     """One schedule row as text cells, in TABLE_HEADER order."""
     return (row.activity, row.time, row.room, row.building, row.facilitator,
-            f"{row.enrollment} / {row.capacity}")
+            f"{row.enrollment:>3} / {row.capacity:>3}")  # right-aligned so the slashes line up
 
 
 def _check_option(name: str, value: str, allowed: tuple[str, ...]) -> None:
