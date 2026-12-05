@@ -277,3 +277,81 @@ past periods of little improvement; v asks how the mutation rate affected perfor
     a lower rate just explores less; the sweep showed lower rates do worse. The fix for a
     plateau is more variety (a higher rate or more pairing randomness), not less mutation.
     (Question iii)
+
+## 2026-12-05: Auto-halve from a high start, and softmax temperature
+
+- **Setup:** seeds 1-20 for every setting, compared seed by seed with the default (rate 0.01,
+  temperature 1.0, auto-halve off). Any run reproduces with
+  `python cli.py --seed N --mutation R --auto-halve --temperature T`.
+- **Auto-halve works when it starts high.** From 0.01 it changes nothing (same result on 19 of
+  20 seeds, task 4.8). Starting at 0.1 or 1.0, it explores widely first, then halves the rate at
+  each plateau until it is fine-tuning at the floor (from 1.0: about 12 halvings, about 345 generations).
+  This is annealing: big jumps early, small steps late. (Questions iii, v)
+
+  | Setting | Mean best | Worst | Hit 16.5 | Generations | vs default |
+  |---|---|---|---|---|---|
+  | 0.01 (default) | 14.10 | 12.35 | 0 / 20 | 100 | |
+  | 0.01 + auto-halve | 14.12 | 12.35 | 0 / 20 | 200 | same on 19 seeds |
+  | 0.1 + auto-halve | 15.12 | 13.80 | 2 / 20 | 280 | +1.02, better on 14 of 20 |
+  | 1.0 + auto-halve | 14.97 | 14.20 | 0 / 20 | 343 | +0.87, better on 15 of 20 |
+  | 1.0 + auto-halve, temperature 1.5 | 15.45 | 14.15 | 1 / 20 | 344 | +1.35, better on 17 of 20 |
+  | **1.0 + auto-halve, temperature 3** | **15.74** | **14.90** | **5 / 20** | 345 | **+1.64, better on 19 of 20** |
+
+  - Every high start beats the default clearly (a gap that big happens by chance under 0.5% of
+    the time). 0.1 vs 1.0 at temperature 1.0 is a tie (0.1 better on 11 seeds, worse on 9).
+  - **It's not just the extra generations.** 0.01 + auto-halve also runs longer (200
+    generations) and gains nothing. And for the same 2.6 seconds, the best of 4 default runs
+    with different seeds averages 14.83, still below 15.74. (Question iii)
+- **Softmax temperature matters once the rate starts high.** Higher temperature flattens the
+  pairing probabilities, so weaker schedules get picked as parents more often and the population
+  stays varied longer. With 1.0 + auto-halve (vs temperature 1.0):
+
+  | Temperature | 0.25 | 0.5 | 1.0 | 1.5 | 2 | **3** | 5 | 10 |
+  |---|---|---|---|---|---|---|---|---|
+  | Mean best | 14.59 | 15.00 | 14.97 | 15.45 | 15.47 | **15.74** | 15.49 | 15.69 |
+  | Hit 16.5 | 1 | 0 | 0 | 1 | 1 | **5** | 2 | 4 |
+
+  - Temperature 3 beats 1.0 clearly (18 of 20 seeds; chance 0.03%). Low temperatures are no better:
+    0.5 ties with 1.0, and 0.25 looks worse (-0.38) but not clearly.
+  - **Anything from 1.5 to 10 is about equally good.** 3 is ahead of 1.5, 2 and 5 on 14 of 20
+    seeds, but a gap that size happens by chance about 10-13% of the time, and 10 ties with 3. With
+    8 temperatures tested, the top one also gets some luck in its favor. (Question iv)
+  - **With the fixed 0.01 rate, temperature barely matters:** temperature 3 scored 14.37 vs
+    14.10 (better on 9 seeds, worse on 8; chance 32%). Our guess (not tested): at 0.01 there
+    is too little new variety for a more even choice of parents to make use of.
+- **Lesson: this GA needs variety.** A high starting rate, a higher temperature and (see the
+  population entry) a bigger population all help; lowering the rate early hurts. The defaults
+  stay as the assignment asks (0.01, temperature 1.0, auto-halve off); this is what we'd change.
+  (Questions iii, iv, v)
+
+## 2026-12-05: Population size (is there a better size than 252?)
+
+- **Setup:** populations 252, 500, 1000, 2000, 4000, 8000 on seeds 1-20, at the default settings
+  (rate 0.01, temperature 1.0) and the best settings found (rate 1.0 + auto-halve, temperature
+  3). Plus 640 extra runs at 252 (seeds 1001-1640) for a same-time comparison. Any run reproduces with `python cli.py --seed N --pop P ...`.
+
+  | Population | Default: mean / hit 16.5 | Best settings: mean / hit 16.5 | Seconds (default / best) |
+  |---|---|---|---|
+  | 252 | 14.10 / 0 | 15.74 / 5 | 0.7 / 2.4 |
+  | 500 | 14.10 / 0 | 16.07 / 7 | 1.4 / 4.7 |
+  | 1000 | 14.54 / 0 | 15.99 / 6 | 2.8 / 9.4 |
+  | 2000 | 14.81 / 0 | 16.20 / 11 | 5.5 / 18.5 |
+  | 4000 | 14.99 / 0 | 16.32 / 13 | 11.0 / 36.6 |
+  | 8000 | 15.37 / 2 | **16.48 / 19** | 21.4 / 76.1 |
+
+  - **Per run, bigger is better at both settings.** Clearly from 2000 up: at the defaults,
+    8000 beat 252 on 18 of 20 seeds (+1.27); at the best settings, 8000 was never worse
+    (better on 15, tied on 5; +0.73) and reached the 16.5 maximum on 19 of 20 seeds, worst 16.00.
+    Each single doubling is a small step that 20 seeds can't confirm alone; the trend over the
+    six sizes is what's clear. Still rising at 8000 with the defaults. (Questions iii, iv)
+  - **Per second, a big population doesn't pay.** Same time spent on several runs at 252
+    (each with its own seed, keeping the best): at the defaults, the best of 16 short runs
+    scored 15.50 vs 14.99 for one run at 4000 (clearly better), and 15.70 vs 15.37 at 8000.
+    At the best settings it's a tie (16.43 vs 16.32 at 4000; 16.48 each at 8000). Fresh random
+    starts are a cheaper source of variety than a bigger population. (Question iii)
+  - **Settings matter more than size.** The best settings at 252 (2.4 s, 15.74) beat the
+    defaults at 8000 (21 s, 15.37). Same lesson as before: this GA needs variety, and mutation
+    and temperature supply it more cheaply than population. (Questions iii, iv)
+  - **The default stays 252** (the assignment's N >= 250). For the best single run: best
+    settings with population 8000 (about 75 s). For the best use of time: best settings at 252,
+    repeated with new seeds (about 11% of these runs reach 16.5, so about 9 runs on average).
