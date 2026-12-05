@@ -500,7 +500,24 @@ class App:
             canvas.draw_idle()
         for var in self._status.values():
             var.set("-")
+        self._restore_defaults()
         self._set_state("idle")
+
+    def _restore_defaults(self) -> None:
+        """Put every setting back to its GAConfig default (Reset). Auto-halve and manual rate
+        changes write the current rate into Mutation Rate, so it must not carry over."""
+        d = GAConfig()
+        for label, value in {
+            "Population Size": d.population_size, "Random Seed": "" if d.seed is None else d.seed,
+            "Max Generations": d.max_generations, "Pairing Method": d.pairing,
+            "Crossover Method": d.crossover, "Softmax Temperature": d.temperature,
+            "Mutation Rate": d.mutation_rate, "Auto Halve": d.auto_halve,
+            "Room Size Scaling": d.room_size_scaling, "Time Preferences": d.time_preferences,
+            "Equipment Requirements": d.equipment,
+        }.items():
+            self._vars[label].set(value if isinstance(value, bool) else str(value))
+        for label, choices in SCHEDULE_CHOICES.items():
+            self._vars[label].set(next(k for k, v in choices.items() if v == SCHEDULE_DEFAULTS[label]))
 
     def _apply_rate(self) -> None:
         """Enter in Mutation Rate (or Halve Rate) during a run: use the new rate from the next generation."""
