@@ -251,10 +251,13 @@ def _sweep(args: argparse.Namespace) -> None:
     except KeyboardInterrupt:  # the CSV gets each finished run as it ends
         sys.exit(f"\nSweep interrupted. Finished runs are in {SWEEP_CSV}")
 
-    print("\nMean final best fitness per rate (same seeds for every rate)")
-    print(f"{'Rate':>10}  {'Mean':>7}  {'Lowest':>7}  {'Highest':>7}")
-    for rate, mean, low, high in summarize(rows):
-        print(f"{rate:>10g}  {mean:7.2f}  {low:7.2f}  {high:7.2f}")
+    print(f"\nFinal fitness per rate, over the same {len(args.seeds)} seeds for every rate")
+    print(f"{'Rate':>10}  {'Best: Mean':>10}  {'Lowest':>7}  {'Highest':>7}  {'Avg: Mean':>9}  "
+          f"{'Generations':>11}  vs. Previous Rate (Seeds Better / Worse)")
+    for s in summarize(rows):
+        versus = "-" if s.seeds_better is None else f"{s.seeds_better} / {s.seeds_worse}"
+        print(f"{s.rate:>10g}  {s.mean_best:10.2f}  {s.lowest_best:7.2f}  {s.highest_best:7.2f}  "
+              f"{s.mean_average:9.2f}  {s.mean_generations:11.1f}  {versus}")
     print(f"\nResults: {SWEEP_CSV}\nChart:   {SWEEP_CHART}")
 
 

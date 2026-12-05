@@ -197,3 +197,45 @@ past periods of little improvement; v asks how the mutation rate affected perfor
   - Open question for 4.7/4.8: auto-halve lowers the rate at a plateau, but this sweep says
     lower rates do worse here. Worth checking whether auto-halve actually helps.
     (Question iii)
+
+## 2026-12-04: Room-size violations fixed; official mutation sweep (task 4.7)
+
+- **Room-size violations with scaling on: fixed in fitness.py (option B).** My partner hadn't
+  answered about splitting O1 into O1a/O1b, so violations() now tells O1's two cases apart
+  itself: an over-full room counts as room_too_small (F2a's test), an under-filled one as
+  room_too_big. Over 2,000 random schedules the totals match F2 exactly (7,727 too small,
+  9,761 too big), scores are unchanged, and with scaling off nothing changed. It's its own
+  commit (e098316), so we can swap to O1a/O1b if my partner agrees. (Questions i, iv)
+- **Official sweep: 7 rates x the same 20 seeds = 140 runs, 82 s, real rules on main.**
+  Results and chart: notes/sweep/. "vs. previous" compares each seed with the same seed at
+  the rate above it.
+
+  | Rate | Mean final best | Lowest | Highest | Mean final average | vs. previous (seeds better / worse) |
+  |---|---|---|---|---|---|
+  | 0.04 (extra) | 14.52 | 13.00 | 16.00 | 13.63 | - |
+  | 0.02 (extra) | 14.44 | 12.90 | 15.70 | 13.98 | 8 / 10 |
+  | **0.01** | **14.10** | 12.35 | 15.40 | 13.89 | 7 / 12 |
+  | 0.005 | 14.01 | 12.80 | 15.50 | 13.87 | 9 / 10 |
+  | 0.0025 | 13.59 | 12.30 | 15.25 | 13.51 | 2 / 15 |
+  | 0.00125 | 12.86 | 10.10 | 14.80 | 12.78 | 5 / 14 |
+  | 0.000625 | 11.72 | 9.50 | 13.05 | 11.62 | 4 / 15 |
+
+  - **Result: 0.01 stays.** Following the assignment's rule, halving to 0.005 was no better
+    (-0.10; better on 9 seeds, worse on 10; a gap that small happens by chance 73% of the
+    time), so we stop and keep 0.01. Each halving after that was clearly worse (chance 3% or
+    less). (Question v)
+  - Beyond the assignment's rule, 0.02 and 0.04 scored a little higher (+0.34, +0.41), but not
+    clearly (chance 17% and 10%). So 0.01 sits on a flat stretch from about 0.005 to 0.04,
+    and results drop off below 0.005. (Question v)
+  - **5 seeds weren't enough.** The 5-seed preview had 0.01 at 14.49 and a 0.39 lead over
+    0.005; over 20 seeds it's 14.10 and a 0.10 lead that's just noise. Seeds 1-5 happened to
+    be good ones at 0.01. Good example of why we compare on the same seeds and use more of
+    them. (Questions i, v)
+  - **Mutation keeps variety.** The gap between final best and final average grows with the
+    rate: 0.10 at 0.000625, 0.21 at 0.01, 0.89 at 0.04. Low rates let the whole population
+    collapse onto one schedule; higher rates keep exploring. (Questions iii, v)
+  - **Every run stops at the minimum.** 132 of 140 runs stopped at exactly generation 100 (the
+    rest by 103): by then the average is already improving by under 1% per generation. The
+    plateau comes before the minimum run length. (Question iii)
+  - Still open for 4.8 / question iii: does auto-halve help? This sweep says lower rates do
+    worse, which suggests halving at a plateau may not.

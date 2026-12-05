@@ -27,7 +27,23 @@ CSV_COLUMNS = ("rate", "seed", "final_best", "final_average", "generations", "se
 POINT_COLOR = "#257de0"  # same blue as the GUI's Best line
 RANGE_COLOR = "#6b6b6b"  # gray whisker: worst to best seed
 
-type RateSummary = tuple[float, float, float, float]  # rate, mean final best, lowest, highest
+
+@dataclasses.dataclass(frozen=True)
+class RateSummary:
+    """One rate's results across all its seeds (one row of Full Plan Section 9's table).
+
+    seeds_better / seeds_worse compare each seed's final best with the same seed at the
+    previous rate in the sweep (the rate before it in the --rates list); ties count as
+    neither. They are None for the first rate, which has nothing to compare with.
+    """
+    rate: float
+    mean_best: float
+    lowest_best: float
+    highest_best: float
+    mean_average: float
+    mean_generations: float
+    seeds_better: int | None
+    seeds_worse: int | None
 
 
 def run_sweep(rates: list[float], seeds: list[int], config: GAConfig,
@@ -70,11 +86,34 @@ def run_sweep(rates: list[float], seeds: list[int], config: GAConfig,
 
 
 def summarize(rows: list[SweepRow]) -> list[RateSummary]:
-    """(rate, mean final best, lowest, highest) for each rate, in the order the rates first appear."""
-    best_by_rate: dict[float, list[float]] = {}
-    for rate, _seed, final_best, *_ in rows:
-        best_by_rate.setdefault(rate, []).append(final_best)
-    return [(rate, sum(bests) / len(bests), min(bests), max(bests)) for rate, bests in best_by_rate.items()]
+    """One RateSummary per rate, in the order the rates first appear in rows.
+
+    List the rates from high to low (as halving does) and each rate's seeds_better /
+    seeds_worse compare it with the rate before it: the question "did halving help?".
+    """
+    rows_by_rate: dict[float, list[SweepRow]] = {}
+    for row in rows:
+        rows_by_rate.setdefault(row[0], []).append(row)
+
+    summaries: list[RateSummary] = []
+    previous_best_by_seed: dict[int, float] | None = None
+    for rate, rate_rows in rows_by_rate.items():
+        best_by_seed = {seed: final_best for _, seed, final_best, *_ in rate_rows}
+        bests = list(best_by_seed.values())
+        better = worse = None
+        if previous_best_by_seed is not None:
+            shared = best_by_seed.keys() & previous_best_by_seed.keys()  # compare seed with same seed
+            better = sum(best_by_seed[s] > previous_best_by_seed[s] for s in shared)
+            worse = sum(best_by_seed[s] < previous_best_by_seed[s] for s in shared)
+        summaries.append(RateSummary(
+            rate=rate,
+            mean_best=_mean(bests), lowest_best=min(bests), highest_best=max(bests),
+            mean_average=_mean([row[3] for row in rate_rows]),
+            mean_generations=_mean([row[4] for row in rate_rows]),
+            seeds_better=better, seeds_worse=worse,
+        ))
+        previous_best_by_seed = best_by_seed
+    return summaries
 
 
 def draw_sweep_chart(summary: list[RateSummary], path: Path) -> None:
@@ -85,10 +124,10 @@ def draw_sweep_chart(summary: list[RateSummary], path: Path) -> None:
     """
     figure = Figure(figsize=(7, 4.5), layout="constrained")
     ax = figure.add_subplot()
-    rates = [rate for rate, *_ in summary]
-    means = [mean for _, mean, _, _ in summary]
-    below = [mean - low for _, mean, low, _ in summary]
-    above = [high - mean for _, mean, _, high in summary]
+    rates = [s.rate for s in summary]
+    means = [s.mean_best for s in summary]
+    below = [s.mean_best - s.lowest_best for s in summary]
+    above = [s.highest_best - s.mean_best for s in summary]
 
     ax.errorbar(rates, means, yerr=[below, above], fmt="o", markersize=8, color=POINT_COLOR,
                 ecolor=RANGE_COLOR, elinewidth=1.5, capsize=4,
@@ -108,6 +147,10 @@ def draw_sweep_chart(summary: list[RateSummary], path: Path) -> None:
     ax.spines[["top", "right"]].set_visible(False)
     ax.legend(loc="best", frameon=False, fontsize="small")  # a saved chart, so "best" placement is fine
     figure.savefig(path, dpi=120)
+
+
+def _mean(values: list[float] | list[int]) -> float:
+    return sum(values) / len(values)
 
 
 def _run_once(config: GAConfig, catalog: Catalog, scoring: Scoring) -> SweepRow:

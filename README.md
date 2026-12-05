@@ -68,13 +68,21 @@ the other flags also work with `sweep`. `python cli.py --help` lists them all.
 
 ### Mutation Rate Sweep
 
-Runs the GA for every rate on the same seeds, prints each run and the mean final best
-fitness per rate, then writes `output/mutation_sweep.csv` (one row per run) and
-`output/mutation_sweep.png` (mean final best per rate, with the worst-to-best seed range):
+Runs the GA for every rate on the same seeds and prints each run. At the end it prints
+a summary per rate: mean, lowest and highest final best, mean final average, mean
+generations, and on how many seeds the rate did better or worse than the rate before it
+(list the rates from high to low, as halving does). It writes `output/mutation_sweep.csv`
+(one row per run) and `output/mutation_sweep.png` (mean final best per rate, with the
+worst-to-best seed range). This is the sweep that chose the default rate (about 1.5 minutes):
 
 ```bash
-python cli.py sweep --rates 0.01,0.005,0.0025,0.00125,0.000625 --seeds 1,2,3,4,5
+python cli.py sweep --rates 0.04,0.02,0.01,0.005,0.0025,0.00125,0.000625 --seeds 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20
 ```
+
+**Result:** 0.01 stays the default. Halving to 0.005 made no real difference, and each
+halving after that made results clearly worse. Rates above 0.01 were only slightly better,
+not clearly. The results and chart are saved in `notes/sweep/`, and Section 9 of the plan
+has the full table.
 
 `--auto-halve` isn't allowed here: it changes the rate mid-run. Each sweep replaces the
 previous sweep's files.
@@ -115,7 +123,7 @@ sla_ga/
   checks.py           shared input checks (require, is_int, is_number)
   schedule.py         random populations, schedule checks and a readable view of a schedule
   fitness.py          FitnessEvaluator: the Appendix A rules
-  fake_evaluator.py   stand-in scorer used until FitnessEvaluator is wired in (task 3.2)
+  fake_evaluator.py   stand-in scorer from before task 3.2; no longer used
   optional_rules.py   room-size scaling, time preferences, equipment
   operators.py        pairing, crossover and mutation
   engine.py           GAEngine: the generation loop
@@ -125,6 +133,10 @@ gui/
   app.py              Tkinter window
   charts.py           Matplotlib chart functions
 cli.py                command-line entry point
+notes/
+  video_log_p1.md     Person 1's notes for the video
+  video_log_p2.md     Person 2's notes for the video
+  sweep/              results and chart of the mutation rate sweep that chose 0.01
 ```
 
 ## Changing the Fitness Function
