@@ -33,3 +33,55 @@ Notes, bugs and screenshots for the video. Question i asks for a challenge we ov
   responding, and Pause holds the engine on the exact generation it was pressed.
 - **Also fixed.** The schedule's Enrollment / Capacity column didn't line up ("40 / 110" vs
   "25 / 40"), and grouped tables each had their own column widths.
+
+## Video question ii: what we think of the final schedule (20 pts)
+
+Evidence: 20 runs (seeds 1-20, default settings) and the seed 1 schedule (`python cli.py --seed 1`, best 15.25).
+
+**What looks right**
+- Best fitness averaged 14.10 (12.35 to 15.40) with about 3 rule violations per schedule.
+- Rooms fit well: classes fill about 82% of their room on average; only 2 of 220 classes used under half a room.
+- No room is double-booked and no facilitator is in two places at once.
+
+**What still looks odd**
+- **Three people teach everything.** Seed 1: Glen 4, Banks 4, Singer 3; the other 7 facilitators teach nothing.
+  Legal under the rubric, because the "fewer than 3 activities" penalty only counts facilitators who teach.
+- **No lunch break.** Glen teaches 10 AM, 11 AM, 12 PM and 1 PM back to back (SLA101B, SLA191A, SLA101A, SLA303).
+  Teaching straight through 11-12 and 12-1 leaves no realistic lunch, and someone else could cover a block:
+  Lock is a *preferred* facilitator for SLA101A (12 PM) and teaches nothing in this schedule.
+- **Back-to-back across campus.** Banks has SLA201 then SLA451 in far-apart buildings (-0.4), kept anyway because
+  the consecutive bonus (+0.5) outweighs it.
+- **Facilitators not on the class's list**, about 1.25 per schedule (e.g. SLA449 with Singer). The assignment also
+  lists Zeldin as both preferred and other for SLA449; we treat Zeldin as preferred.
+- **Equipment ignored.** The base rubric doesn't check projectors or labs: 2.25 classes per best schedule are in a
+  room without the equipment they need.
+- **Uneven times.** Seed 1 has 3 classes each at 11 AM, 12 PM and 1 PM and nothing at 3 PM.
+
+**Screenshots to capture**
+1. GUI Schedule tab, seed 1, Show All, Group By Facilitator (Glen's four straight hours; only 3 people teaching).
+2. Course Load chart for the same run.
+
+## Video question iv: improving the program and the fitness function (15 pts)
+
+Main point: a schedule can score well and still be bad, because the GA optimizes exactly what we score.
+
+**Proof the rubric works against the sensible fix:** in the seed 1 schedule, giving Glen a lunch break by moving
+SLA101A (12 PM) to Lock, a preferred facilitator, drops fitness from **15.25 to 13.85**:
+- Lock now teaches only 1 activity: -0.4
+- Glen loses two consecutive-hour bonuses (SLA101A+SLA191A, SLA101A+SLA303): -0.5 each
+
+**Fitness function changes**
+- **Spread the load:** penalize facilitators who teach nothing, or reward an even spread.
+- **Protect lunch:** penalize teaching through both 11-12 and 12-1, or cap the consecutive bonus at 2 hours in a row.
+- **Far buildings:** make the far-building penalty larger than the consecutive bonus (e.g. -0.6 vs +0.5).
+- **Optional rules on:** our comparison (`notes/comparison/summary.txt`, 20 seeds) shows the equipment rule cuts
+  equipment misses from 2.25 to 0.35 and room-size scaling raises room fill from 82% to 88%.
+- **Hard constraints:** treat double-booked rooms and wrong equipment as invalid, not as small penalties.
+- All point values live in `data/scoring.json`, so most of this is a data change, not new code.
+
+**Program changes**
+- Best fitness levels off around 14 by generation 100: restarts or a burst of extra mutation when progress stalls.
+- A repair step that fixes obvious conflicts instead of waiting for random mutation to find the fix.
+- Already built toward this: the GUI, live mutation rate control, auto-halve and the sweep / compare tools.
+
+**Screenshot to capture:** the rule comparison table in `notes/comparison/summary.txt`.
