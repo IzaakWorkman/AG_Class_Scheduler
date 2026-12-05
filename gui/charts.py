@@ -36,16 +36,17 @@ RATE_LABEL_BAND = 0.2      # extra height above the fitness lines for rate label
 LOAD_MIN = 3
 LOAD_MAX = 4
 
-# Title Case names for the violation bars, one per VIOLATION_KEYS entry.
+# Title Case names for the violation bars, one per VIOLATION_KEYS entry (the GUI labels in
+# Shared Definitions 5).
 VIOLATION_LABELS: dict[str, str] = {
     "room_conflicts": "Room Conflicts",
-    "facilitator_double_booked": "Facilitator Double-Booked",
+    "facilitator_double_booked": "Facilitator Double Booked",
     "facilitator_overloaded": "Facilitator Overloaded",
     "facilitator_underloaded": "Facilitator Underloaded",
     "room_too_small": "Room Too Small",
     "room_too_big": "Room Too Big",
     "non_listed_facilitator": "Non-Listed Facilitator",
-    "special_rule": "Special Rules",
+    "special_rule": "Special Rule Violations",
 }
 if set(VIOLATION_LABELS) != set(VIOLATION_KEYS):  # fail at import if fitness.py gains or renames a key
     raise RuntimeError("VIOLATION_LABELS must have exactly one label per fitness.VIOLATION_KEYS entry")

@@ -32,7 +32,8 @@ VIOLATION_KEYS: tuple[str, ...] = (
 # Rule id -> violation key. violations() counts an entry when its rule is here AND its points
 # are negative. That one sign check covers "F4 at -0.2", "F3 at -0.1", "P6 at -0.25" and the
 # -0.4 Roman/Beach entries of F6 and P5, because those rules only go negative in those cases.
-# Optional rule entries (O1-O3) are not violations.
+# Optional rule entries (O1-O3) are not violations, except O1's penalties: O1 replaces F2 when
+# room-size scaling is on, so violations() counts them as room_too_small / room_too_big.
 _VIOLATION_OF: dict[str, str] = {
     "F1": "room_conflicts",
     "F2a": "room_too_small",
@@ -120,16 +121,28 @@ class FitnessEvaluator:
         room_conflicts: F1 | facilitator_double_booked: F4 at -0.2 | facilitator_overloaded: F5a
         facilitator_underloaded: F5b | room_too_small: F2a | room_too_big: F2b, F2c
         non_listed_facilitator: F3 at -0.1 | special_rule: P2, P4, P6 at -0.25, every -0.4 mismatch
+        With room-size scaling on, O1's penalties replace F2a-F2c (see _o1_violation).
 
         Raises:
             ValueError: schedule is not a valid (11, 3) schedule (from breakdown).
         """
         counts: ViolationCounts = dict.fromkeys(VIOLATION_KEYS, 0)
-        for rule, _, points in self.breakdown(schedule):
-            key = _VIOLATION_OF.get(rule)
+        for rule, who, points in self.breakdown(schedule):
+            key = self._o1_violation(schedule, who) if rule == "O1" else _VIOLATION_OF.get(rule)
             if key is not None and points < 0:
                 counts[key] += 1
         return counts
+
+    def _o1_violation(self, schedule: Schedule, activity_name: str) -> str:
+        """Which room-size violation an O1 penalty is. O1 uses one rule id for two cases,
+        so split them the way F2 does: over capacity is room_too_small (F2a's test),
+        an under-filled room is room_too_big. Positive O1 entries never reach here as
+        violations, because violations() only counts negative points.
+        """
+        activity = self._catalog.activity_names.index(activity_name)  # O1 names it from the catalog
+        rooms, _, _ = _columns(schedule)
+        too_small = self._catalog.capacity[rooms[activity]] < self._catalog.enrollment[activity]
+        return "room_too_small" if too_small else "room_too_big"
 
     # Helpers shared by the pair rules (F6, P1-P6)
 
