@@ -1,7 +1,8 @@
 """Tkinter GUI (optional, +5). Run from the repo root with: python -m gui.app
 
 The engine runs on a background thread and puts each GenerationStats on a queue;
-the window reads the queue on a timer, so it never freezes.
+the window reads the queue on a timer, so it never freezes. The engine thread waits until the
+window has taken each generation, so every generation is shown and Pause / Stop act at once.
 """
 
 import shutil
@@ -26,7 +27,7 @@ from sla_ga.report import BEST_NAME, CSV_NAME, GROUP_OPTIONS, SHOW_OPTIONS, SORT
 from sla_ga.scoring import Scoring
 from sla_ga.types import RateChange
 
-POLL_MS = 100
+POLL_MS = 30   # also the run's pace: one generation per poll
 CHART_SECONDS = 0.2
 OUTPUT_DIR = Path("output")
 OK_BG, BAD_BG = "white", "#f6c6c6"
@@ -93,6 +94,7 @@ class App:
         self._manual_rate: float | None = None      # last rate set from the window, to label tracker entries
         self._charts_dirty = False
         self._last_chart = 0.0
+        self._closing = False                       # set by _end_thread so a waiting _enqueue lets go
 
         self._vars: dict[str, tk.Variable] = {}
         self._entries: dict[str, tk.Entry] = {}
@@ -167,8 +169,9 @@ class App:
         """Tabs: Fitness Over Generations, Fitness Matrix, Schedule, Constraint Violations,
         Course Load, Room Utilization; plus the status bar (Generation, Best Fitness,
         Improvement, Stop Reason)."""
-        notebook = ttk.Notebook(self._root)
+        notebook = self._notebook = ttk.Notebook(self._root)
         notebook.grid(row=0, column=1, sticky="nsew", padx=(0, 8), pady=8)
+        notebook.bind("<<NotebookTabChanged>>", lambda _event: self._redraw())
         self._figures: dict[str, tuple[Figure, FigureCanvasTkAgg]] = {}
 
         def chart_tab(title: str) -> None:
@@ -327,7 +330,7 @@ class App:
             return
 
         engine.add_listener(reporter.on_generation)
-        engine.add_listener(self._stats_queue.put)
+        engine.add_listener(self._enqueue)
         if paused:
             engine.pause()
         self._engine, self._reporter, self._catalog, self._run_dir = engine, reporter, catalog, run_dir
@@ -347,6 +350,15 @@ class App:
             self._error = error
         finally:
             self._reporter.close()
+
+    def _enqueue(self, stats: GenerationStats) -> None:
+        """Engine listener. On the run thread, wait until the window has taken the stats, so the
+        engine can't race ahead of the display (a generation takes ~5 ms, a redraw far longer).
+        Step One Generation calls it on the Tk thread, which must never wait on itself."""
+        self._stats_queue.put(stats)
+        while (threading.current_thread() is self._thread and not self._stats_queue.empty()
+               and not self._closing):
+            time.sleep(0.002)
 
     def poll_queue(self) -> None:
         """Every ~100 ms: take new stats from the queue and update labels, tables and charts
@@ -395,7 +407,8 @@ class App:
         self._status["Improvement"].set("-" if stats.improvement_pct is None else f"{stats.improvement_pct:.2f}%")
 
     def _redraw(self) -> None:
-        """Redraw every chart and the schedule text from the latest stats."""
+        """Redraw the chart on the visible tab and the schedule text from the latest stats.
+        Hidden charts are drawn when their tab is selected (each draw takes ~40 ms)."""
         self._charts_dirty, self._last_chart = False, time.monotonic()
         if not self._history:
             return
@@ -406,7 +419,10 @@ class App:
             "Course Load": lambda ax: charts.draw_course_load(ax, latest.best_schedule, self._catalog),
             "Room Utilization": lambda ax: charts.draw_room_utilization(ax, latest.best_schedule, self._catalog),
         }
+        visible = self._notebook.tab(self._notebook.select(), "text")
         for title, draw in draws.items():
+            if title != visible:
+                continue
             figure, canvas = self._figures[title]
             figure.clear()  # also drops twin axes a chart function added
             ax = figure.add_subplot()
@@ -521,7 +537,9 @@ class App:
         """Stop the run and wait for its thread (it finishes the current generation first)."""
         if self._thread is not None and self._thread.is_alive():
             self._engine.stop()
+            self._closing = True
             self._thread.join(timeout=10)
+        self._closing = False
 
     def _on_close(self) -> None:
         self._end_thread()
