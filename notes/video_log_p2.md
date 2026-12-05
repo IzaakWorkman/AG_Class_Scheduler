@@ -57,9 +57,11 @@ Evidence: 20 runs (seeds 1-20, default settings) and the seed 1 schedule (`pytho
   room without the equipment they need.
 - **Uneven times.** Seed 1 has 3 classes each at 11 AM, 12 PM and 1 PM and nothing at 3 PM.
 
-**Screenshots to capture**
-1. GUI Schedule tab, seed 1, Show All, Group By Facilitator (Glen's four straight hours; only 3 people teaching).
-2. Course Load chart for the same run.
+**Screenshots**
+1. GUI Schedule tab, seed 1, Show All, Group By Facilitator (Glen's four straight hours; only 3 people teaching):
+   ![Schedule by facilitator](screenshots_p2/q2_schedule_by_facilitator_seed1.png)
+2. Course Load chart for the same run (7 of 10 facilitators at 0):
+   ![Course load](screenshots_p2/q2_course_load_seed1.png)
 
 ## Video question iv: improving the program and the fitness function (15 pts)
 
@@ -84,4 +86,5 @@ SLA101A (12 PM) to Lock, a preferred facilitator, drops fitness from **15.25 to 
 - A repair step that fixes obvious conflicts instead of waiting for random mutation to find the fix.
 - Already built toward this: the GUI, live mutation rate control, auto-halve and the sweep / compare tools.
 
-**Screenshot to capture:** the rule comparison table in `notes/comparison/summary.txt`.
+**Screenshot:** the rule comparison table in `notes/comparison/summary.txt`:
+![Rule comparison](screenshots_p2/q4_rule_comparison.png)
