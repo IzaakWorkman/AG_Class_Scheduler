@@ -239,3 +239,41 @@ past periods of little improvement; v asks how the mutation rate affected perfor
     plateau comes before the minimum run length. (Question iii)
   - Still open for 4.8 / question iii: does auto-halve help? This sweep says lower rates do
     worse, which suggests halving at a plateau may not.
+
+## 2026-12-04: Base rubric vs optional rules, and auto-halve (task 4.8)
+
+- **Problem: fitness from different rule sets can't be compared.** All three optional rules on
+  scored 19.18 vs 14.10 for the base rubric, mostly from the optional rules' bonus points, not
+  better schedules. Fix: score every variant's final best schedule with the base rubric too, and
+  measure each optional rule's goal directly (room fill %, time-preference points, equipment
+  misses). (Questions i, iv)
+- **Results: 6 variants x the same 20 seeds = 120 runs, 85 s** (`python cli.py compare`).
+  Results in notes/comparison/.
+
+  | Variant | Base score | Base violations | Room fill % | Time-pref. points | Equipment misses |
+  |---|---|---|---|---|---|
+  | Base rubric | 14.10 | 3.10 | 82.3 | -0.06 | 2.25 |
+  | + Room size scaling | 14.06 | 2.95 | **88.0** | -0.12 | 1.65 |
+  | + Time preferences | 13.87 | 3.45 | 83.1 | **+0.19** | 2.15 |
+  | + Equipment | 13.62 | **4.35** | 81.1 | -0.14 | **0.35** |
+  | All three | 13.62 | 3.75 | 87.2 | +0.15 | 1.15 |
+  | Base + auto-halve | 14.12 | 3.05 | 82.2 | -0.06 | 2.25 |
+
+  - **Every rule reached its own goal** (clearly, on the same seeds): room fill 82% -> 88% (19 of
+    20 seeds), time-preference points up on 16 of 20, equipment misses down on 18 of 20.
+    (Question iv)
+  - **Room size scaling is the free win.** It cost nothing measurable on the base rubric
+    (-0.04; better on 9 seeds, worse on 9), cut room-size violations from 0.45 to 0, and even
+    lowered equipment misses (2.25 -> 1.65), since a right-sized room often has the equipment.
+    Strong candidate for "one rule I'd change": replace F2's coarse too-small / 1.5x / 3x
+    checks with O1's fill bands. (Question iv)
+  - **Equipment is a real trade-off.** Misses fell from 2.25 to 0.35, but base violations rose
+    by 1.25 (clearly) and the base score by -0.48. Fewer rooms qualify for each activity, so
+    the GA gives up other rules to fit them. (Question iv)
+  - **The rules compete.** With all three on, equipment misses only fell to 1.15 (vs 0.35 alone)
+    and the base score dropped 0.48 (borderline). More goals means each gets less. (Question iv)
+  - **Auto-halve doesn't help.** Same best schedule as without it on 19 of 20 seeds (14.12 vs
+    14.10), but twice the generations. At the plateau the population has already converged, so
+    a lower rate just explores less; the sweep showed lower rates do worse. The fix for a
+    plateau is more variety (a higher rate or more pairing randomness), not less mutation.
+    (Question iii)

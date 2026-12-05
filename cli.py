@@ -2,6 +2,7 @@
 
     python cli.py [--seed 42] [--pop 252] ...      run the GA ("run" is the default command)
     python cli.py sweep --rates ... --seeds ...    mutation rate sweep
+    python cli.py compare --seeds ...              base rubric vs optional rules
 """
 
 import argparse
@@ -16,12 +17,15 @@ import plotext as plt
 from sla_ga.catalog import Catalog
 from sla_ga.config import CROSSOVERS, PAIRINGS, GAConfig
 from sla_ga.engine import GAEngine, GenerationStats
-from sla_ga.experiments import SWEEP_CHART, SWEEP_CSV, run_sweep, summarize
+from sla_ga.experiments import (
+    COMPARISON_CSV, COMPARISON_MEASURES, RULE_VARIANTS, SWEEP_CHART, SWEEP_CSV, ComparisonRow,
+    run_comparison, run_sweep, summarize, summarize_comparison,
+)
 from sla_ga.report import GROUP_OPTIONS, SHOW_OPTIONS, SORT_OPTIONS, Reporter
 from sla_ga.scoring import Scoring
 from sla_ga.types import SweepRow
 
-COMMANDS = ("run", "sweep")
+COMMANDS = ("run", "sweep", "compare")
 OUTPUT_DIR = Path("output")  # relative to the repo root, where the README says to run from
 
 # Same colors as the GUI's fitness chart (plotext takes RGB tuples).
@@ -61,11 +65,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Read the command-line flags (README "Running").
 
     Returns a Namespace whose names match GAConfig fields where they overlap:
-        command          "run" or "sweep"
+        command          "run", "sweep" or "compare"
         population_size, temperature, pairing, crossover, max_generations, auto_halve
         rules            list of RULE_FLAGS names (empty when none)
         run only:   seed, mutation_rate, show, sort_by, group_by
         sweep only: rates (list[float]), seeds (list[int])
+        compare only: seeds (list[int])
 
     Only checks that values parse and come from their allowed set. Ranges
     (population >= 250, rate in (0, 1], ...) are checked by make_config via GAConfig.validate.
@@ -79,7 +84,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     defaults = GAConfig()
 
-    # GA settings shared by both commands
+    # GA settings shared by every command
     shared = argparse.ArgumentParser(add_help=False)
     shared.add_argument("--pop", dest="population_size", type=int, default=defaults.population_size,
                         help="population size, at least 250 and a multiple of 4 (default %(default)s)")
@@ -116,6 +121,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                        help="mutation rates, comma-separated, e.g. 0.01,0.005,0.0025")
     sweep.add_argument("--seeds", type=_comma_list(int), required=True,
                        help="seeds, comma-separated, e.g. 1,2,3,4,5")
+
+    compare = commands.add_parser("compare", parents=[shared],
+                                  help="base rubric vs optional rules (and auto-halve) across seeds")
+    compare.add_argument("--seeds", type=_comma_list(int), required=True,
+                         help="seeds, comma-separated, e.g. 1,2,3,4,5")
 
     return parser.parse_args(args_list)
 
@@ -200,6 +210,9 @@ def main() -> None:
     if args.command == "sweep":
         _sweep(args)
         return
+    if args.command == "compare":
+        _compare(args)
+        return
     # Check before the run, not at the chart: otherwise a whole run finishes before the crash.
     if not hasattr(plt, "plot"):
         sys.exit("This plotext version has no plot() function (plotext 6 removed it). "
@@ -266,6 +279,41 @@ def _print_sweep_row(row: SweepRow) -> None:
     rate, seed, final_best, final_average, generations, seconds = row
     print(f"Rate {rate:<9g} Seed {seed:<4} Best {final_best:7.2f}  Avg {final_average:7.2f}  "
           f"{generations:>4} generations  {seconds:5.1f} s")
+
+
+def _compare(args: argparse.Namespace) -> None:
+    """The compare command: every rule variant on the same seeds, then the mean of each measure."""
+    try:
+        config = make_config(args)  # every setting except the rules, auto-halve and seed
+    except ValueError as error:
+        sys.exit(f"Cannot start the comparison: {error}")
+
+    runs = len(RULE_VARIANTS) * len(args.seeds)
+    print(f"Comparing {len(RULE_VARIANTS)} rule variants x {len(args.seeds)} seeds = {runs} runs")
+    try:
+        rows = run_comparison(args.seeds, config, on_row=_print_comparison_row)
+    except (ValueError, OSError) as error:  # a bad seed, --rules/--auto-halve given, or a missing data file
+        sys.exit(f"Cannot run the comparison: {error}")
+    except KeyboardInterrupt:  # the CSV gets each finished run as it ends
+        sys.exit(f"\nComparison interrupted. Finished runs are in {COMPARISON_CSV}")
+
+    print(f"\nMean of each measure per variant, over the same {len(args.seeds)} seeds. Every variant's "
+          "best schedule is scored\nwith the base rubric (Base Score), so those numbers compare; "
+          "Own Fitness uses each variant's own rules and doesn't.")
+    widths = [max(len(label), 7) for label in COMPARISON_MEASURES.values()]
+    variant_width = max(len(variant) for variant in RULE_VARIANTS)
+    print(f"{'Variant':<{variant_width}}  " + "  ".join(
+        f"{label:>{width}}" for label, width in zip(COMPARISON_MEASURES.values(), widths)))
+    for variant, means in summarize_comparison(rows).items():
+        print(f"{variant:<{variant_width}}  " + "  ".join(
+            f"{means[measure]:>{width}.2f}" for measure, width in zip(COMPARISON_MEASURES, widths)))
+    print(f"\nResults: {COMPARISON_CSV}")
+
+
+def _print_comparison_row(row: ComparisonRow) -> None:
+    """One progress line per finished run."""
+    print(f"{row.variant:<20} Seed {row.seed:<4} Base Score {row.base_score:6.2f}  "
+          f"Violations {row.base_violations:>2}  Own Fitness {row.own_fitness:6.2f}  {row.seconds:5.1f} s")
 
 
 def _new_run_dir(seed: int) -> Path:

@@ -1,0 +1,12 @@
+Mean of each measure per variant, over the same 20 seeds. Every variant's best schedule is scored
+with the base rubric (Base Score), so those numbers compare; Own Fitness uses each variant's own rules and doesn't.
+Variant              Base Score  Violations  Room-Size Viol.  Room Fill %  Time Pref.  Equip. Misses  Own Fitness  Generations
+Base Rubric               14.10        3.10             0.45        82.31       -0.06           2.25        14.10       100.05
++ Room Size Scaling       14.06        2.95             0.00        88.00       -0.12           1.65        18.71       100.05
++ Time Preferences        13.87        3.45             0.75        83.10        0.19           2.15        14.06       100.00
++ Equipment               13.62        4.35             1.20        81.05       -0.14           0.35        14.84       100.00
+All Optional Rules        13.62        3.75             0.10        87.23        0.15           1.15        19.18       100.00
+Base + Auto-Halve         14.12        3.05             0.45        82.21       -0.06           2.25        14.12       200.05
+
+
+Command: python cli.py compare --seeds 1,2,...,20 (rate 0.01, every other setting at its default)

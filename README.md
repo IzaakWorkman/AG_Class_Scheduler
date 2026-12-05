@@ -49,7 +49,7 @@ improvement % and mutation rate. At the end the program prints the best schedule
 and a chart of best, average and worst fitness over the generations.
 
 `--seed`, `--mutation`, `--show`, `--sort` and `--group` apply to a single run only;
-the other flags also work with `sweep`. `python cli.py --help` lists them all.
+the other flags also work with `sweep` and `compare`. `python cli.py --help` lists them all.
 
 | Flag | Values | Default |
 | --- | --- | --- |
@@ -86,6 +86,21 @@ has the full table.
 
 `--auto-halve` isn't allowed here: it changes the rate mid-run. Each sweep replaces the
 previous sweep's files.
+
+### Rule Comparison
+
+Runs the GA with the base rubric, each optional rule on its own, all three optional rules,
+and the base rubric with auto-halve, all on the same seeds (about 1.5 minutes for 20 seeds):
+
+```bash
+python cli.py compare --seeds 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20
+```
+
+Each rule set scores on its own scale, so every variant's best schedule is also scored with
+the base rubric and measured on each optional rule's goal: room fill %, time-preference
+points and equipment misses. It prints the mean of each measure per variant and writes
+`output/rule_comparison.csv` (one row per run). Leave `--rules` and `--auto-halve` off;
+each variant sets them itself. The results from the 20-seed run are in `notes/comparison/`.
 
 ### GUI
 
@@ -128,7 +143,7 @@ sla_ga/
   operators.py        pairing, crossover and mutation
   engine.py           GAEngine: the generation loop
   report.py           Reporter: output files and schedule text
-  experiments.py      mutation rate sweep
+  experiments.py      mutation rate sweep and the rule comparison
 gui/
   app.py              Tkinter window
   charts.py           Matplotlib chart functions
@@ -137,6 +152,7 @@ notes/
   video_log_p1.md     Person 1's notes for the video
   video_log_p2.md     Person 2's notes for the video
   sweep/              results and chart of the mutation rate sweep that chose 0.01
+  comparison/         results of the base rubric vs optional rules comparison
 ```
 
 ## Changing the Fitness Function
